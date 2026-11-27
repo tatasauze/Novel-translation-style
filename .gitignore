@@ -1,0 +1,14 @@
+/alignment_work/*
+/alignment_work_the_cleaner/*
+/ocr data/
+/raw_texts/*
+*.jsonl
+*.xlsx
+*.txt
+!requirements.txt
+*.csv
+*.zip
+/SFT-Polish/code_instruction.md
+/DP_align/algotithm.md
+*md
+!README.md
