@@ -179,35 +179,55 @@ novel SFT/
   4. 已移動過的段落加入鎖定集 $\mathcal{L}$，後續邊界不得再移動，
      避免連鎖震盪並保證單次掃描收斂。
 
-- **段落匹配分數 $\sigma$（$\Phi$ 的基本單元）**：
+- **段落匹配分數 $\sigma$（ $\Phi$ 的基本單元）**：
   $$\sigma(s,t) = \max(0, \cos(s,t)) \cdot \exp(-\lambda_\ell |r(s,t)|) - \tau_m$$
   整流餘弦（rectified cosine）抑制負相似度的干擾；指數項依長度比 
   $r(s,t)$ 折扣長短懸殊的假性匹配；減去門檻 $\tau_m$ 使弱匹配成為負分，
   讓 DP 寧可選擇缺口（gap）也不勉強對齊。
 
 - **$\Phi$ 函數（單調對齊動態規劃）**：
-  給定候選切分後的段落序列 $S=(s_1,\ldots,s_m)$、$T=(t_1,\ldots,t_n)$，
+
+  給定候選切分後的段落序列 $S=(s_1,\ldots,s_m)$ 、 $T=(t_1,\ldots,t_n) $，
   $\Phi(S,T)$ 為 Needleman–Wunsch 型全域單調對齊分：
-  $$\mathrm{dp}[a][b] = \max\begin{cases}
-    \mathrm{dp}[a-1][b-1] + \sigma(s_a, t_b) & \text{(1–1 匹配)}\\
-    \mathrm{dp}[a-1][b] - \gamma & \text{(來源側缺口)}\\
-    \mathrm{dp}[a][b-1] - \gamma & \text{(目標側缺口)}
-  \end{cases}$$
-  邊界條件 $\mathrm{dp}[0][0]=0$、$\mathrm{dp}[a][0]=-a\gamma$、
-  $\mathrm{dp}[0][b]=-b\gamma$，回傳 $\Phi=\mathrm{dp}[m][n]$。
+
+```math
+\mathrm{dp}[a][b] =
+\max\left\{
+\begin{array}{ll}
+\mathrm{dp}[a-1][b-1] + \sigma(s_a,t_b) & \text{(1–1 匹配)}\\
+\mathrm{dp}[a-1][b] - \gamma & \text{(來源側缺口)}\\
+\mathrm{dp}[a][b-1] - \gamma & \text{(目標側缺口)}
+\end{array}
+\right.
+```
+
+  邊界條件為 $\mathrm{dp}[0][0]=0$ 、 $\mathrm{dp}[a][0]=-a\gamma$ 、
+  $\mathrm{dp}[0][b]=-b\gamma$ ，回傳 $\Phi=\mathrm{dp}[m][n]$ 。
   路徑嚴格單調，結構上即保證硬性約束 1-1 ；1–many 關係以 gap 近似計分，
-  換取 $O(mn)$ 的可枚舉性。$\Phi$ 越高，代表該切分下兩側內部對齊越一致；
-  每個候選 $(\Delta_s,\Delta_t)$ 需對左右兩個區塊各計算一次 $\Phi$。
+  換取 $O(mn)$ 的可枚舉性。 $\Phi$ 越高，代表該切分下兩側內部對齊越一致；
+  每個候選 $(\Delta_s,\Delta_t)$ 需對左右兩個區塊各計算一次 $\Phi$ 。
 
 - **數學目標函數**：
+
   在滑動窗口範圍 $(\Delta_s, \Delta_t) \in [-K, K]^2$ 內枚舉轉移候選，
-  計算單調對齊匹配分 $\Phi$、長度懲罰比、以及偏離先驗的懲罰：
-  $$\Psi(\Delta_s, \Delta_t) = \frac{\Phi(S_i', T_i') + \Phi(S_{i+1}', T_{i+1}')}{\text{total paragraph num.}}
-    - \lambda_{\mathrm{mv}}(|\Delta_s| + |\Delta_t|)*(1+w_v * c_{vec})
-    - \lambda_{\mathrm{balence}}$$
-  取兩側平均使不同邊界間的分數尺度一致，$\delta$ 才能以單一門檻通用；
-  $\lambda_{\mathrm{mv}}$（L1）與 $\lambda_{\mathrm{sq}}$（L2）構成凸的
-  位移先驗：前者偏好小位移，後者超線性壓制大位移。
+  計算單調對齊匹配分 $\Phi$、長度懲罰比以及偏離先驗的懲罰：
+
+```math
+\begin{aligned}
+\Psi(\Delta_s,\Delta_t)
+&=
+\frac{
+  \Phi(S_i',T_i')+
+  \Phi(S_{i+1}',T_{i+1}')
+}{
+  \text{total paragraph num.}
+}
+-
+\lambda_{\mathrm{mv}}
+(|\Delta_s|+|\Delta_t|)*
+(1+w_v c_{\mathrm{vec}})
+\end{aligned}
+```
 
 - **超參數說明**：
 
@@ -216,15 +236,19 @@ novel SFT/
   | $K$ | 搜尋 | 邊界移動半徑（段落數），候選數 $(2K+1)^2-1$；建議 1–2，過大違反「局部修復」假設且成本 $O(K^2 mn)$ |
   | $\tau_m$ | $\sigma$ | 匹配門檻：低於此相似度的配對變負分，抑制弱匹配 |
   | $\lambda_\ell$ | $\sigma$ | 長度比懲罰強度：越大越排斥長短懸殊的匹配 |
-  | $\gamma$ | $\Phi$ | gap 懲罰；與 $\tau_m$ 耦合（$\sigma > -2\gamma$ 時匹配才優於兩個 gap），兩者需一起調 |
+  | $\gamma$ | $\Phi$ | gap 懲罰；與 $\tau_m$ 耦合（ $\sigma > -2\gamma$ 時匹配才優於兩個 gap），兩者需一起調 |
   | $\lambda_{\mathrm{mv}}$ | $\Psi$ | 線性移動懲罰，編碼「最小編輯」先驗 |
-  | $\lambda_{\mathrm{balence}}$ | $\Psi$ | 平方移動懲罰，與 $\lambda_{\mathrm{mv}}$ 互補壓制大位移 |
   | $w_v$ | $\Psi$ | vecalign score 懲罰權重|
   | $c_{vec}$ | $\Psi$ | vecalign score 先驗懲罰|
   | $\delta$ | 接受 | 最小增益門檻：過濾 embedding 噪聲造成的偽增益 |
 
-- 只有當最佳候選增益 $\Psi(\Delta_s^*, \Delta_t^*) - \Psi_0 > \delta$
-  （最小增益門檻）時，才採納重切分，確保「**只動可疑處、不動已正確處**」。
+**採納條件：**
+
+```math
+\Psi(\Delta_s^{*}, \Delta_t^{*}) - \Psi_0 > \delta
+```
+
+只有當最佳候選增益符合上述條件時，才採納重切分。確保「**只動可疑處、不動已正確處**」。
 
   
 ### 4.3 階段三：事後重評估與異常值標註 (Post-Align Scoring)
@@ -272,7 +296,7 @@ FULL_TEMPLATE = PROMPT_TEMPLATE + COMPLETION_TEMPLATE
   ```
 - **訓練配置**：
   - 基底模型：`unsloth/Qwen3-4B-Base-unsloth-bnb-4bit`
-  - LoRA 規格：$r=16 \sim 32$, $\alpha=32 \sim 64$, dropout=0.05
+  - LoRA 規格： $r=16 \sim 32$, $\alpha=32 \sim 64$ , dropout=0.05
   - Target Modules：`["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]`
   - 顯存加速：`use_gradient_checkpointing = "unsloth"`
 
@@ -285,9 +309,9 @@ FULL_TEMPLATE = PROMPT_TEMPLATE + COMPLETION_TEMPLATE
    - **Prompt**：英文小說原文段落。
    - **Chosen (勝)**：人工精修之專業文學譯本（保留原文敘事語氣與中文小說美感）。
    - **Rejected (負)**：商用機器翻譯或 SFT 初始輸出的直譯結果（帶有明顯翻譯腔、贅字）。
-   - **難度邊界篩選**：計算條件 NLL 與 Log-Perplexity，篩選 $\text{margin} = \mathcal{L}_{\mathrm{rejected}} - \mathcal{L}_{\mathrm{chosen}} > 0$ 且位於中位難度區間的樣本，排除無鑑別度的樣本。
+  - **難度邊界篩選**：計算條件 NLL 與 Log-Perplexity，篩選 `margin = L_rejected - L_chosen > 0` 位於中位難度區間的樣本，排除無鑑別度的樣本。
 2. **ORPO 訓練與超參數探索** ([`ORPO/train_en2zh_orpo.py`](ORPO/train_en2zh_orpo.py))：
-   - 超參數設定：$\beta \in [0.05, 0.4]$，Learning Rate $\in [5\text{e-}6, 1\text{e-}4]$，進行多組收斂性與 Margin 實驗對比。
+   - 超參數設定： $\beta \in [0.05, 0.4]$ ，Learning Rate $\in [5\text{e-}6, 1\text{e-}4]$ ，進行多組收斂性與 Margin 實驗對比。
 
 ### 5.3 提示詞模板工程 (Prompt Template Engineering)
 在 [`SFT new template/`](SFT%20new%20template/) 中進一步規範了專門針對文學翻譯的 Prompt Template：
@@ -303,7 +327,7 @@ You are a literary translator. Translate the following English novel excerpt int
 
 ### 5.4 模型結果清單 (Hugging Face Repositories)
 
-因先期實驗語料涉及第三方著作權，故不公開模型權重，惟供學術參考。最終模型與 LoRA Adapters 均託管於 Hugging Face（帳號/組織：`tatasauce4life`）。您可以直接透過 Hugging Face 或 Unsloth / Transformers 載入：
+因先期實驗語料涉及第三方著作權，故不公開模型權重，惟供學術參考。最終模型與 LoRA Adapters 均託管於 Hugging Face。
 
 | 模型 Repository | 階段 / 類型 | 核心特點與說明 |
 | :--- | :--- | :--- |
@@ -314,7 +338,7 @@ You are a literary translator. Translate the following English novel excerpt int
 | [**`tatasauce4life/qwen3-4b-en2zh-orpo`**](https://huggingface.co/tatasauce4life/qwen3-4b-en2zh-orpo) | **ORPO (Baseline)** | 偏好優化基準組（以人工文學譯文 vs. 機器翻譯做對齊優化） |
 | [**`tatasauce4life/qwen3-4b-en2zh-orpo_beta0.2`**](https://huggingface.co/tatasauce4life/qwen3-4b-en2zh-orpo_beta0.2) | **ORPO ($\beta=0.2$)** | Odds Ratio 係數 $\beta=0.2$ 之偏好優化微調模型 |
 | [**`tatasauce4life/qwen3-4b-en2zh-orpo_beta0.3`**](https://huggingface.co/tatasauce4life/qwen3-4b-en2zh-orpo_beta0.3) | **ORPO ($\beta=0.3$)** | Odds Ratio 係數 $\beta=0.3$ 之偏好優化微調模型 |
-| [**`tatasauce4life/qwen3-4b-en2zh-orpo_beta0.4`**](https://huggingface.co/tatasauce4life/qwen3-4b-en2zh-orpo_beta0.4) | **ORPO ($\beta=0.4$)** | Odds Ratio 係數 $\beta=0.4$ 之偏好優化微調模型（強懲罰機器直譯痕跡） |
+| [**`tatasauce4life/qwen3-4b-en2zh-orpo_beta0.4`**](https://huggingface.co/tatasauce4life/qwen3-4b-en2zh-orpo_beta0.4) | **ORPO ($\beta=0.4$)** | Odds Ratio 係數 $\beta=0.4$ 之偏好優化微調模型|
 
 #### 快速推論範例 (Quick Inference Example)
 
